@@ -14,3 +14,5 @@ test('missing screen demo blocked',()=>assert.equal(assessRenderShot({...diagram
 test('generic unspecified visual blocked',()=>assert.equal(assessRenderShot({shotId:'X'}).ok,false));
 test('file URL rejected',()=>assert.equal(assessRenderShot({stock:{available:true,url:'file:///etc/secret'}}).ok,false));
 test('suggested real footage does not override verified diagram',()=>assert.equal(assessRenderShot({...diagram,editorialVisualType:'real_footage'}).ok,true));
+
+test('short approved source cannot silently loop over long shot',()=>assert.equal(assessRenderShot({...movie,durationSec:8,stock:{...movie.stock,asset:{sourceDurationSec:2}}}).reason,'SOURCE_SHORTER_THAN_SHOT'));
