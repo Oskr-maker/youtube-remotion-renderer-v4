@@ -23,6 +23,14 @@ export function assessRenderShot(shot) {
     const url = item.url || item.src;
     if (http(url) && (item.available === true || item.accepted === true ||
       (item.role === 'primary' && item.method === 'external_video'))) {
+      const measured=Number(s.filmFirstAsset?.fileDurationSec ??
+        item.asset?.sourceDurationSec ?? item.fileDurationSec);
+      const requested=Number(s.durationSec ?? (Number(s.durationFrames)/Number(s.fps)));
+      if(Number.isFinite(measured) && measured > 0 &&
+        Number.isFinite(requested) && requested > measured + 0.12) {
+        return {ok:false,kind:'short_media',shotId:s.shotId||null,
+          reason:'SOURCE_SHORTER_THAN_SHOT'};
+      }
       return {ok:true,kind:'approved_media',shotId:s.shotId||null};
     }
   }
