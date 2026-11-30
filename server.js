@@ -7,6 +7,7 @@ import {fileURLToPath} from 'url';
 import {spawnSync} from 'child_process';
 import {randomUUID, timingSafeEqual} from 'crypto';
 import {searchEditorialMedia} from './src/mediaSearch.js';
+import {assessRenderManifest} from './src/editorialRenderGate.js';
 
 import {bundle} from '@remotion/bundler';
 import {
@@ -202,8 +203,10 @@ app.post('/audit-v8', (req, res) => {
   if(ratio<.35) reasons.push('REAL_MEDIA_COVERAGE_LOW');
   if(repeated>0) reasons.push('THREE_OR_MORE_GRAPHICS_IN_SEQUENCE');
   if(missing>0) reasons.push('SHOTS_WITHOUT_MEDIA_OR_SPECIFIC_DESIGN');
+  const gate=assessRenderManifest(shots);
   return res.json({
-   ok:true,filmFirstReady:reasons.length===0,renderAllowed:true,
+   ok:true,filmFirstReady:reasons.length===0,renderAllowed:gate.ok,
+   renderGate:{reason:gate.reason,approvedMediaShots:gate.mediaCount,eligibleGraphicShots:gate.graphicCount,blockedShots:gate.blocked},
    totalShots:shots.length,realVideo,realImage,graphicsOnly:abstract,
    mediaCoveragePercent:Math.round(100*ratio),missingDesign:missing,
    threeGraphicsStreakCount:repeated,reasons,shots:details,
@@ -259,33 +262,20 @@ app.post(
         });
       }
 
-      // Editorial quality gate on TEST branch: never spend render time on a
-      // preview that contains zero real footage or approved photography.
-      // Preserve existing request contract, but expose a clear actionable error.
-      const mediaOf = (shot) => {
-        const candidates = [
-          shot?.stock, shot?.uiMotionPlan?.stock, shot?.visual?.stock,
-          shot?.visualAsset, shot?.acceptedStockAsset?.render,
-          shot?.visual?.visualAsset
-        ];
-        for (const x of candidates) {
-          if (!x || typeof x !== 'object') continue;
-          const url = String(x.url || x.src || '');
-          const approved = x.available === true ||
-            x.accepted === true || x.role === 'primary' && x.method === 'external_video';
-          if (approved && (url.startsWith('https://') || url.startsWith('http://'))) return url;
-        }
-        return null;
-      };
-      const allMedia = manifest.timelineShots.map(mediaOf).filter(Boolean);
-      if (!allMedia.length) {
+      // TEST BRANCH: every shot must have an approved media URL, a
+      // protected S0 hook, or an explicitly grounded graphic supported by
+      // V8ShotRenderer. Rendering is NOT evidence of editorial quality.
+      const gate=assessRenderManifest(manifest.timelineShots);
+      if(!gate.ok) {
         return res.status(422).json({
-          status: 'editorial_blocked',
-          reason: 'NO_APPROVED_REAL_MEDIA',
-          message: 'No se renderiza una muestra compuesta solo por graficos. Selecciona y adjunta metraje aprobado al manifest antes de renderizar.',
-          shots: manifest.timelineShots.length,
-          realMediaShots: 0,
-          nextStep: 'Conectar recursos reales aprobados del nodo Accepted Stock Asset al manifest final'
+          status:'editorial_blocked',
+          reason:gate.reason,
+          message:'Hay secciones sin recurso reproducible o sin diseño semántico verificado. Corrige el manifiesto antes del render.',
+          shots:manifest.timelineShots.length,
+          approvedMediaShots:gate.mediaCount,
+          eligibleGraphicShots:gate.graphicCount,
+          blockedShots:gate.blocked,
+          nextStep:'Vincular demostraciones reales por shotId o añadir diagramas semánticamente verificados.'
         });
       }
 
